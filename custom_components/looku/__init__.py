@@ -26,14 +26,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: LookuConfigEntry) -> boo
     _remove_other_periods(hass, entry, coordinator.range)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
 
-    # Reload only for a changed period: reauth and reconfigure reload the entry themselves.
-    options = dict(entry.options)
-
-    async def _options_updated(hass: HomeAssistant, entry: LookuConfigEntry) -> None:
-        if dict(entry.options) != options:
-            await hass.config_entries.async_reload(entry.entry_id)
-
-    entry.async_on_unload(entry.add_update_listener(_options_updated))
+    # A changed period, address or key: the only reload of a loaded entry (reauth and reconfigure rely on it).
+    entry.async_on_unload(entry.add_update_listener(_entry_updated))
 
     # A site added in Looku later, or a shop module turned on, gets its sensors after the next poll.
     known = _layout(coordinator)
@@ -45,6 +39,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: LookuConfigEntry) -> boo
 
     entry.async_on_unload(coordinator.async_add_listener(_check_layout))
     return True
+
+
+async def _entry_updated(hass: HomeAssistant, entry: LookuConfigEntry) -> None:
+    await hass.config_entries.async_reload(entry.entry_id)
 
 
 def _layout(coordinator: LookuCoordinator) -> set[tuple[str, bool]]:

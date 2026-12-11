@@ -6,7 +6,7 @@ from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.helpers import device_registry as dr
 from homeassistant.setup import async_setup_component
 
-from pytest_homeassistant_custom_component.common import async_fire_time_changed
+from pytest_homeassistant.common import async_fire_time_changed
 
 from custom_components.looku.const import DOMAIN, SCAN_INTERVAL
 
@@ -86,10 +86,10 @@ async def test_devices(hass, aioclient_mock, config_entry):
     mock_looku(aioclient_mock)
     await setup(hass, config_entry)
     registry = dr.async_get(hass)
-    server = registry.async_get_device(identifiers={(DOMAIN, config_entry.entry_id)})
+    server = registry.async_get_device_by_identifier((DOMAIN, config_entry.entry_id), config_entry.entry_id)
     assert server.sw_version == "0.9.0"
     assert server.configuration_url == "http://192.0.2.10:8788"
-    shop = registry.async_get_device(identifiers={(DOMAIN, f"{config_entry.entry_id}_shop")})
+    shop = registry.async_get_device_by_identifier((DOMAIN, f"{config_entry.entry_id}_shop"), config_entry.entry_id)
     assert shop.name == "Example shop"
     assert shop.configuration_url == "https://shop.example.com"
     assert shop.via_device_id == server.id
@@ -230,9 +230,9 @@ async def test_remove_devices(hass, aioclient_mock, config_entry, hass_ws_client
     mock_looku(aioclient_mock)
     await setup(hass, config_entry)
     registry = dr.async_get(hass)
-    blog = registry.async_get_device(identifiers={(DOMAIN, f"{config_entry.entry_id}_blog")})
-    shop = registry.async_get_device(identifiers={(DOMAIN, f"{config_entry.entry_id}_shop")})
-    server = registry.async_get_device(identifiers={(DOMAIN, config_entry.entry_id)})
+    blog = registry.async_get_device_by_identifier((DOMAIN, f"{config_entry.entry_id}_blog"), config_entry.entry_id)
+    shop = registry.async_get_device_by_identifier((DOMAIN, f"{config_entry.entry_id}_shop"), config_entry.entry_id)
+    server = registry.async_get_device_by_identifier((DOMAIN, config_entry.entry_id), config_entry.entry_id)
     client = await hass_ws_client(hass)
 
     async def remove(device) -> bool:

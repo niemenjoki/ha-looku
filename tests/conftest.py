@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from homeassistant.const import CONF_API_KEY, CONF_URL, CONF_VERIFY_SSL
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.looku.const import DOMAIN
 
@@ -37,11 +37,6 @@ def mock_looku(aioclient_mock, range_: str = "7d", sites: dict | None = None, ba
         f"{base}/sites/shop/reports/shop/summary", params={"range": range_}, json=load("shop_summary.json")
     )
     aioclient_mock.get(f"{base}/sites/shop/config", json=load("config_shop.json"))
-
-
-@pytest.fixture(autouse=True)
-def auto_enable_custom_integrations(enable_custom_integrations):
-    yield
 
 
 @pytest.fixture

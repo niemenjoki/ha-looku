@@ -108,8 +108,10 @@ integration.
 
 ## Development
 
+Needs Python 3.14.
+
 ```bash
-pip install pytest-homeassistant-custom-component
+pip install pytest-homeassistant
 pytest
 ```
 

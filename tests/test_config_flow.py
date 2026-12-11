@@ -2,12 +2,14 @@ import pytest
 from aiohttp import ClientConnectionError
 
 from homeassistant import config_entries
+from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import CONF_API_KEY, CONF_URL, CONF_VERIFY_SSL
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers import entity_registry as er
 
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant.common import MockConfigEntry
 
+from custom_components import looku
 from custom_components.looku.const import DOMAIN
 
 from .conftest import API, DATA, URL, load, mock_looku
@@ -151,3 +153,76 @@ async def test_reauth_reloads_once(hass, aioclient_mock, config_entry):
     await hass.async_block_till_done()
     # One request to /sites for the check, one for the single reload.
     assert sum(str(call[1]).endswith("/sites") for call in aioclient_mock.mock_calls) == 2
+
+
+# Reauth and reconfigure of a loaded entry: the update listener reloads it, once, and Home Assistant reports nothing.
+
+
+def count_setups(monkeypatch) -> list[str]:
+    calls: list[str] = []
+    real = looku.async_setup_entry
+
+    async def counting(hass, entry):
+        calls.append(entry.entry_id)
+        return await real(hass, entry)
+
+    monkeypatch.setattr(looku, "async_setup_entry", counting)
+    return calls
+
+
+async def setup_loaded(hass, aioclient_mock, config_entry, monkeypatch) -> list[str]:
+    mock_looku(aioclient_mock)
+    calls = count_setups(monkeypatch)
+    config_entry.add_to_hass(hass)
+    await hass.config_entries.async_setup(config_entry.entry_id)
+    await hass.async_block_till_done()
+    assert config_entry.state is ConfigEntryState.LOADED
+    assert len(calls) == 1
+    return calls
+
+
+@pytest.mark.parametrize("key", ["lk_new", "lk_test"], ids=["changed", "unchanged"])
+async def test_reauth_of_a_loaded_entry_reloads_once(hass, aioclient_mock, config_entry, monkeypatch, caplog, key):
+    calls = await setup_loaded(hass, aioclient_mock, config_entry, monkeypatch)
+    result = await config_entry.start_reauth_flow(hass)
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {CONF_API_KEY: key})
+    assert result["reason"] == "reauth_successful"
+    await hass.async_block_till_done()
+    assert len(calls) == 2
+    assert config_entry.state is ConfigEntryState.LOADED
+    assert config_entry.data[CONF_API_KEY] == key
+    assert "update listener" not in caplog.text
+
+
+async def test_reconfigure_of_a_loaded_entry_reloads_once(hass, aioclient_mock, config_entry, monkeypatch, caplog):
+    calls = await setup_loaded(hass, aioclient_mock, config_entry, monkeypatch)
+    new = "https://looku.example.com"
+    mock_looku(aioclient_mock, base=f"{new}/api/v1")
+    result = await config_entry.start_reconfigure_flow(hass)
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {CONF_URL: new, CONF_VERIFY_SSL: True})
+    assert result["reason"] == "reconfigure_successful"
+    await hass.async_block_till_done()
+    assert len(calls) == 2
+    assert config_entry.state is ConfigEntryState.LOADED
+    assert config_entry.unique_id == new
+    assert "update listener" not in caplog.text
+
+
+async def test_reauth_after_a_rejected_key_at_setup_loads_the_entry(hass, aioclient_mock, config_entry, monkeypatch):
+    """Setup failed on the key, so the entry has no update listener: the flow reloads it itself."""
+    aioclient_mock.get(f"{API}/health", status=401)
+    aioclient_mock.get(f"{API}/sites", status=401)
+    calls = count_setups(monkeypatch)
+    config_entry.add_to_hass(hass)
+    await hass.config_entries.async_setup(config_entry.entry_id)
+    await hass.async_block_till_done()
+    assert config_entry.state is ConfigEntryState.SETUP_ERROR
+
+    aioclient_mock.clear_requests()
+    mock_looku(aioclient_mock)
+    flow = next(f for f in hass.config_entries.flow.async_progress() if f["context"]["source"] == "reauth")
+    result = await hass.config_entries.flow.async_configure(flow["flow_id"], {CONF_API_KEY: "lk_new"})
+    assert result["reason"] == "reauth_successful"
+    await hass.async_block_till_done()
+    assert len(calls) == 2
+    assert config_entry.state is ConfigEntryState.LOADED
